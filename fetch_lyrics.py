@@ -27,12 +27,17 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "BongoCursor/2.0 (https://github.com/local/bongo-cursor)"
+USER_AGENT = "BongoCursor/2.1 (https://github.com/local/bongo-cursor)"
 LRCLIB_API = "https://lrclib.net/api"
 SPICY_API = "https://api.spicylyrics.org/v1/lyrics"
+LYRICSPLUS_HOSTS = (
+    "https://lyricsplus.binimum.org",
+    "https://lyricsplus.atomix.one",
+)
+LYRICSPLUS_SOURCES = "apple,lyricsplus,musixmatch-word,spotify,musixmatch"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = SCRIPT_DIR / "config.json"
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bongo-cursor" / "lyrics_v2"
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bongo-cursor" / "lyrics_v3"
 NEGATIVE_TTL_SECS = 60 * 60 * 12  # Re-try misses after 12 hours
 
 LRC_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
@@ -327,7 +332,125 @@ def fetch_from_spicy(spotify_id: str, api_key: str, duration: float) -> dict[str
     return parse_spicy_response(data, duration)
 
 
-# ── Provider 2: LRCLIB Fallback ──────────────────────────────────────────────
+# ── Provider 2: LyricsPlus (Apple Music / Musixmatch / Spotify, zero-key) ────
+
+def parse_lyricsplus_response(payload: dict[str, Any], duration: float) -> dict[str, Any] | None:
+    items = payload.get("lyrics")
+    if not isinstance(items, list) or not items:
+        return None
+
+    lyric_type = str(payload.get("type") or "").lower()
+    has_syllables = False
+    parsed: list[dict[str, Any]] = []
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        raw_t = item.get("time")
+        if not isinstance(raw_t, (int, float)):
+            continue
+        t_sec = float(raw_t) / 1000.0
+        raw_dur = item.get("duration")
+        end_sec = t_sec + (float(raw_dur) / 1000.0) if isinstance(raw_dur, (int, float)) and raw_dur > 0 else 0.0
+
+        syllabus = item.get("syllabus")
+        if isinstance(syllabus, list) and syllabus:
+            words: list[list[dict[str, Any]]] = []
+            current_word: list[dict[str, Any]] = []
+            text_parts: list[str] = []
+
+            for syl in syllabus:
+                if not isinstance(syl, dict):
+                    continue
+                s_raw = str(syl.get("text") or "")
+                if not s_raw:
+                    continue
+                ends_word = s_raw.endswith((" ", "\t"))
+                s_clean = s_raw.strip()
+                if not s_clean:
+                    if current_word:
+                        words.append(current_word)
+                        current_word = []
+                    continue
+
+                st = round(float(syl.get("time", raw_t)) / 1000.0, 3)
+                sd = float(syl.get("duration") or 0) / 1000.0
+                se = round(st + max(0.06, sd), 3)
+
+                current_word.append({"text": s_clean, "t": st, "end": se})
+                text_parts.append(s_clean)
+                if ends_word:
+                    words.append(current_word)
+                    current_word = []
+                    text_parts.append(" ")
+
+            if current_word:
+                words.append(current_word)
+
+            if words:
+                has_syllables = True
+                parsed.append(
+                    {
+                        "t": t_sec,
+                        "end": max(end_sec, words[-1][-1]["end"]),
+                        "instrumental": False,
+                        "text": clean_text("".join(text_parts)),
+                        "words": words,
+                    }
+                )
+                continue
+
+        txt = clean_text(str(item.get("text") or ""))
+        parsed.append(
+            {
+                "t": t_sec,
+                "end": end_sec,
+                "instrumental": not txt,
+                "text": txt,
+            }
+        )
+
+    if not parsed:
+        return None
+
+    return {
+        "synced": True,
+        "source": "lyricsplus",
+        "precision": "syllable" if (has_syllables or lyric_type in ("word", "syllable")) else "line",
+        "lines": finalize_lines(parsed, duration),
+    }
+
+
+def fetch_from_lyricsplus(title: str, artist: str, album: str, duration: float) -> dict[str, Any] | None:
+    raw_title = clean_text(title)
+    raw_artist = clean_artist(artist)
+    raw_album = clean_text(album)
+    c_title = clean_title(title)
+
+    if not raw_title:
+        return None
+
+    dur_int = int(round(duration)) if duration > 0 else None
+
+    attempts = [
+        {"title": raw_title, "artist": raw_artist, "album": raw_album, "duration": dur_int, "source": LYRICSPLUS_SOURCES},
+    ]
+    if c_title and c_title != raw_title:
+        attempts.append({"title": c_title, "artist": raw_artist, "duration": dur_int, "source": LYRICSPLUS_SOURCES})
+
+    for params in attempts:
+        filtered = {k: v for k, v in params.items() if v is not None and str(v).strip() != ""}
+        qs = urllib.parse.urlencode(filtered)
+        for host in LYRICSPLUS_HOSTS:
+            data = http_get_json(f"{host}/v2/lyrics/get?{qs}", timeout=7.0)
+            if isinstance(data, dict) and data.get("lyrics"):
+                parsed = parse_lyricsplus_response(data, duration)
+                if parsed:
+                    return parsed
+    return None
+
+
+# ── Provider 3: LRCLIB Fallback ──────────────────────────────────────────────
 
 def lrclib_get(endpoint: str, params: dict[str, Any]) -> Any:
     filtered = {k: v for k, v in params.items() if v is not None and str(v).strip() != ""}
@@ -491,6 +614,8 @@ def main() -> None:
         return
 
     result = fetch_from_spicy(spotify_id or "", api_key, args.duration)
+    if result is None:
+        result = fetch_from_lyricsplus(args.title, args.artist, args.album, args.duration)
     if result is None:
         result = fetch_from_lrclib(args.title, args.artist, args.album, args.duration)
 
