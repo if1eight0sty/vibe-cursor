@@ -181,10 +181,11 @@ ShellRoot {
         const lines = root.syncedLines;
         const pos = root.livePos + root.lyricLeadSeconds;
 
-        // Intro instrumental dots before the first vocal line
+        // Intro instrumental dots before the first vocal line (no dead gap before line 0)
         const firstLine = lines[0];
         if (pos < firstLine.t) {
-            if (firstLine.t >= 2.5 && firstLine.t - pos > 0.35) {
+            if (firstLine.t >= 2.5) {
+                root.nextLyric = firstLine.text ?? "";
                 root.isInstrumental = true;
                 root.instrumentalProgress = Math.max(0, Math.min(1, pos / Math.max(1, firstLine.t)));
             } else {
@@ -194,7 +195,6 @@ ShellRoot {
                 root.activeLineIndex = -1;
                 root.activeWords = [];
                 root.activeLineText = "";
-                root.nextLyric = firstLine.text ?? "";
             }
             return;
         }
@@ -223,12 +223,12 @@ ShellRoot {
         const nextLine = (idx + 1 < lines.length) ? lines[idx + 1] : null;
 
         // Explicit instrumental marker or long pause after current line ended
+        // (stays active right up to nextLine.t so the pill never blinks out)
         const isGapAfterLine = !line.instrumental
             && nextLine !== null
             && line.end > line.t
             && (nextLine.t - line.end) >= 2.6
-            && pos > (line.end + 0.45)
-            && pos < (nextLine.t - 0.15);
+            && pos > (line.end + 0.45);
 
         const isOutroDone = !line.instrumental
             && nextLine === null
@@ -263,8 +263,7 @@ ShellRoot {
             return;
         }
 
-        root.isInstrumental = false;
-
+        // Populate activeWords BEFORE clearing isInstrumental so showLyricPill never dips to false
         if (root.activeLineIndex !== idx) {
             root.activeLineIndex = idx;
             root.activeWords = line.words ?? [];
@@ -279,7 +278,10 @@ ShellRoot {
                 }
             }
             root.nextLyric = upcoming;
+            root.isInstrumental = false;
             lineEnterAnim.restart();
+        } else {
+            root.isInstrumental = false;
         }
     }
 
