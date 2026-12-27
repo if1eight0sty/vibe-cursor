@@ -44,18 +44,32 @@ if [[ "$SRC_DIR" != "$INSTALL_DIR" ]]; then
         elif [[ -f "$SRC_DIR/config.example.json" ]]; then
             cp "$SRC_DIR/config.example.json" "$INSTALL_DIR/config.json"
         else
-            printf '{\n  "spicyLyricsApiKey": ""\n}\n' > "$INSTALL_DIR/config.json"
+            printf '{\n  "spicyLyricsApiKey": "",\n  "backgroundMode": "frosted"\n}\n' > "$INSTALL_DIR/config.json"
         fi
     fi
 elif [[ ! -f "$INSTALL_DIR/config.json" ]]; then
     if [[ -f "$INSTALL_DIR/config.example.json" ]]; then
         cp "$INSTALL_DIR/config.example.json" "$INSTALL_DIR/config.json"
     else
-        printf '{\n  "spicyLyricsApiKey": ""\n}\n' > "$INSTALL_DIR/config.json"
+        printf '{\n  "spicyLyricsApiKey": "",\n  "backgroundMode": "frosted"\n}\n' > "$INSTALL_DIR/config.json"
     fi
 fi
 
 chmod +x "$INSTALL_DIR/fetch_lyrics.py" "$INSTALL_DIR/install.sh"
+
+# Add update-safe Hyprland layer rules for real frosted-glass backdrop blur
+HYPR_CUSTOM_LUA="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/custom/rules.lua"
+if [[ -f "$HYPR_CUSTOM_LUA" ]] && ! grep -q "quickshell:bongoCursor" "$HYPR_CUSTOM_LUA"; then
+    cat >> "$HYPR_CUSTOM_LUA" <<'EOF'
+
+-- Bongo Cursor: real frosted-glass backdrop blur over whatever window it hovers on
+hl.layer_rule({ match = { namespace = "quickshell:bongoCursor" }, blur = true })
+hl.layer_rule({ match = { namespace = "quickshell:bongoCursor" }, xray = false })
+hl.layer_rule({ match = { namespace = "quickshell:bongoCursor" }, ignore_alpha = 0.28 })
+hl.layer_rule({ match = { namespace = "quickshell:bongoCursor" }, no_anim = true })
+EOF
+    hyprctl reload >/dev/null 2>&1 || true
+fi
 
 # Install self-healing systemd user service (survives reboots, dotfiles updates, and killall qs)
 mkdir -p "$SERVICE_DIR"

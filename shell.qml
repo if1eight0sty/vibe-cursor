@@ -17,7 +17,14 @@ ShellRoot {
     // Swap the GIF anytime by placing a file in ./assets/ and updating this path.
     readonly property url gifSource: Qt.resolvedUrl("assets/dance-anime.gif")
     readonly property string lyricsScript: Quickshell.shellPath("fetch_lyrics.py").toString().replace(/^file:\/\//, "")
-    readonly property bool showBackground: true
+    readonly property string configPath: Quickshell.shellPath("config.json").toString().replace(/^file:\/\//, "")
+
+    // Background mode: "frosted" (live blur of hovered window), "album" (album-art tint), or "none"
+    property string backgroundMode: "frosted"
+    property var configData: ({})
+    readonly property bool showBackground: backgroundMode !== "none"
+    readonly property bool isFrostedBg: backgroundMode === "frosted"
+    readonly property bool isAlbumBg: backgroundMode === "album"
     readonly property int petSize: 100
     readonly property int lyricMaxWidth: 480
     readonly property int lyricGap: 10
@@ -286,6 +293,61 @@ ShellRoot {
     }
 
     Component.onCompleted: updatePlayingState()
+
+    // Live config reader (auto-reloads when config.json changes)
+    FileView {
+        id: configFile
+        path: root.configPath
+        watchChanges: true
+        onFileChanged: reload()
+        onLoadedChanged: {
+            if (!loaded) return;
+            try {
+                const parsed = JSON.parse(text());
+                if (parsed && typeof parsed === "object") {
+                    root.configData = parsed;
+                    const mode = String(parsed.backgroundMode ?? "frosted");
+                    if (mode === "frosted" || mode === "album" || mode === "none") {
+                        root.backgroundMode = mode;
+                    }
+                }
+            } catch (e) {
+                // Keep defaults on malformed JSON
+            }
+        }
+    }
+
+    function setBackgroundMode(mode: string): string {
+        if (mode !== "frosted" && mode !== "album" && mode !== "none") {
+            return `invalid mode: ${mode} (use frosted, album, or none)`;
+        }
+        root.backgroundMode = mode;
+        const nextCfg = Object.assign({}, root.configData, { backgroundMode: mode });
+        root.configData = nextCfg;
+        configFile.setText(JSON.stringify(nextCfg, null, 2) + "\n");
+        return mode;
+    }
+
+    // Live IPC controls:
+    //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor cycleBg
+    //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor setBg frosted|album|none
+    IpcHandler {
+        target: "bongoCursor"
+
+        function cycleBg(): string {
+            const order = ["frosted", "album", "none"];
+            const idx = order.indexOf(root.backgroundMode);
+            return root.setBackgroundMode(order[(idx + 1) % order.length]);
+        }
+
+        function setBg(mode: string): string {
+            return root.setBackgroundMode(mode);
+        }
+
+        function getBg(): string {
+            return root.backgroundMode;
+        }
+    }
 
     // Watch every MPRIS player reactively (handles multiple players & hot-plugging)
     Instantiator {
@@ -582,14 +644,14 @@ ShellRoot {
                     NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                 }
 
-                // Soft outer drop shadow
+                // Soft outer drop shadow (used in album-art mode; skipped in frosted mode so Hyprland blur stays razor-sharp)
                 Rectangle {
                     id: shadowCaster
-                    visible: root.showBackground
+                    visible: root.isAlbumBg
                     anchors.fill: parent
                     radius: 9
                     color: Qt.rgba(0.05, 0.05, 0.09, 0.78)
-                    layer.enabled: root.showBackground
+                    layer.enabled: root.isAlbumBg
                     layer.effect: DropShadow {
                         horizontalOffset: 0
                         verticalOffset: 4
@@ -599,12 +661,24 @@ ShellRoot {
                     }
                 }
 
-                // Clipped ambient album-art glass backdrop
+                // Real Hyprland frosted-glass backdrop (blurs whatever window/content it hovers on)
+                Rectangle {
+                    id: frostedBg
+                    visible: root.isFrostedBg
+                    anchors.fill: parent
+                    radius: 9
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.rgba(0.11, 0.12, 0.17, 0.46) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0.06, 0.07, 0.11, 0.54) }
+                    }
+                }
+
+                // Clipped ambient album-art glass backdrop (when backgroundMode === "album")
                 Item {
                     id: glassBg
-                    visible: root.showBackground
+                    visible: root.isAlbumBg
                     anchors.fill: parent
-                    layer.enabled: root.showBackground
+                    layer.enabled: root.isAlbumBg
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             width: glassBg.width
