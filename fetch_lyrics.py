@@ -37,7 +37,7 @@ LYRICSPLUS_HOSTS = (
 LYRICSPLUS_SOURCES = "apple,lyricsplus,musixmatch-word,spotify,musixmatch"
 SCRIPT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = SCRIPT_DIR / "config.json"
-CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bongo-cursor" / "lyrics_v3"
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bongo-cursor" / "lyrics_v4"
 NEGATIVE_TTL_SECS = 60 * 60 * 12  # Re-try misses after 12 hours
 
 LRC_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
@@ -615,9 +615,11 @@ def main() -> None:
 
     result = fetch_from_spicy(spotify_id or "", api_key, args.duration)
     if result is None:
-        result = fetch_from_lyricsplus(args.title, args.artist, args.album, args.duration)
-    if result is None:
+        # Prefer LRCLIB for Spotify-matched timestamps; fall back to LyricsPlus (Apple/Musixmatch/Spotify)
+        # for regional or missing tracks where LRCLIB has no entry.
         result = fetch_from_lrclib(args.title, args.artist, args.album, args.duration)
+    if result is None:
+        result = fetch_from_lyricsplus(args.title, args.artist, args.album, args.duration)
 
     if result is None:
         result = {"synced": False, "source": "", "precision": "", "lines": []}

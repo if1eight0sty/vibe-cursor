@@ -30,8 +30,8 @@ ShellRoot {
     readonly property int lyricGap: 10
     readonly property int offsetX: 25
     readonly property int offsetY: 25
-    // Subtle beat lead so word glow lands right on time
-    readonly property real lyricLeadSeconds: 0.14
+    // Small beat lead so lines glide into place right on the vocal attack
+    readonly property real lyricLeadSeconds: 0.22
 
     property MprisPlayer activePlayer: null
     property bool isPlaying: false
@@ -86,24 +86,35 @@ ShellRoot {
         }
     }
 
-    function syncAnchorFromPlayer(forceSnap: bool): void {
-        if (!root.activePlayer) return;
-        root.activePlayer.positionChanged();
-        const mprisPos = root.activePlayer.position ?? 0;
+    function applyPositionSample(posSec: real, forceSnap: bool): void {
         const now = Date.now();
         const estimated = root.anchorWallMs > 0
             ? root.anchorPos + (now - root.anchorWallMs) / 1000.0
-            : mprisPos;
+            : posSec;
 
-        // Snap on seek/track-switch or drift > 0.30s; otherwise gently nudge to avoid jitter
-        if (forceSnap || Math.abs(mprisPos - estimated) > 0.30) {
-            root.anchorPos = mprisPos;
+        // Lock tightly to real D-Bus playback position (zero cumulative drift)
+        if (forceSnap || Math.abs(posSec - estimated) > 0.08) {
+            root.anchorPos = posSec;
             root.anchorWallMs = now;
-            root.livePos = mprisPos;
-        } else {
-            root.anchorPos = estimated * 0.65 + mprisPos * 0.35;
-            root.anchorWallMs = now;
+            root.livePos = posSec;
         }
+    }
+
+    function syncAnchorFromPlayer(forceSnap: bool): void {
+        if (!root.activePlayer) return;
+        const bus = String(root.activePlayer.dbusName ?? "");
+        const playerName = bus.replace(/^org\.mpris\.MediaPlayer2\./, "");
+
+        if (playerName.length > 0 && !posProbeProc.running) {
+            posProbeProc.forceSnapNext = forceSnap;
+            posProbeProc.command = ["playerctl", "-p", playerName, "position"];
+            posProbeProc.running = true;
+            if (!forceSnap) return;
+        }
+
+        // Immediate fallback while playerctl probe is in flight (or if playerctl unavailable)
+        root.activePlayer.positionChanged();
+        applyPositionSample(root.activePlayer.position ?? 0, forceSnap);
     }
 
     function tickInterpolatedPos(): void {
@@ -407,9 +418,24 @@ ShellRoot {
         }
     }
 
-    // Sync D-Bus position anchor 4x/sec (low overhead, catches seeks immediately)
+    // Query exact live D-Bus playback position via playerctl (prevents Quickshell position cache drift)
+    Process {
+        id: posProbeProc
+        property bool forceSnapNext: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const parsed = parseFloat(text.trim());
+                if (!isNaN(parsed) && parsed >= 0) {
+                    root.applyPositionSample(parsed, posProbeProc.forceSnapNext);
+                    posProbeProc.forceSnapNext = false;
+                }
+            }
+        }
+    }
+
+    // Sync D-Bus position anchor every 1s (tight lock, catches seeks & prevents any drift)
     Timer {
-        interval: 250
+        interval: 1000
         repeat: true
         triggeredOnStart: true
         running: root.isPlaying && root.hasLyrics && root.activePlayer !== null
@@ -743,55 +769,48 @@ ShellRoot {
                             ParallelAnimation {
                                 id: lineEnterAnim
 
-                                // Active line rises from the bottom-line position into the hero slot
+                                // Snappy, tight upward glide so fast lyrics never feel sluggish
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "slideY"
-                                    from: 18
+                                    from: 12
                                     to: 0
-                                    duration: 320
-                                    easing.type: Easing.OutQuart
+                                    duration: 145
+                                    easing.type: Easing.OutCubic
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "scale"
-                                    from: 0.93
+                                    from: 0.96
                                     to: 1.0
-                                    duration: 320
-                                    easing.type: Easing.OutQuart
+                                    duration: 145
+                                    easing.type: Easing.OutCubic
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "opacity"
-                                    from: 0.42
+                                    from: 0.55
                                     to: 1.0
-                                    duration: 280
+                                    duration: 130
                                     easing.type: Easing.OutCubic
                                 }
 
-                                // Next line glides in smoothly from below right behind it
-                                SequentialAnimation {
-                                    PropertyAction { target: nextLineText; property: "slideY"; value: 16 }
-                                    PropertyAction { target: nextLineText; property: "opacity"; value: 0.0 }
-                                    PauseAnimation { duration: 40 }
-                                    ParallelAnimation {
-                                        NumberAnimation {
-                                            target: nextLineText
-                                            property: "slideY"
-                                            from: 16
-                                            to: 0
-                                            duration: 320
-                                            easing.type: Easing.OutQuart
-                                        }
-                                        NumberAnimation {
-                                            target: nextLineText
-                                            property: "opacity"
-                                            from: 0.0
-                                            to: 1.0
-                                            duration: 300
-                                            easing.type: Easing.OutCubic
-                                        }
-                                    }
+                                // Next line slides up cleanly in lockstep (zero delay)
+                                NumberAnimation {
+                                    target: nextLineText
+                                    property: "slideY"
+                                    from: 10
+                                    to: 0
+                                    duration: 155
+                                    easing.type: Easing.OutCubic
+                                }
+                                NumberAnimation {
+                                    target: nextLineText
+                                    property: "opacity"
+                                    from: 0.0
+                                    to: 1.0
+                                    duration: 145
+                                    easing.type: Easing.OutCubic
                                 }
                             }
 
