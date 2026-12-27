@@ -694,8 +694,8 @@ ShellRoot {
                     anchors.fill: parent
                     radius: 9
                     gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0.11, 0.12, 0.17, 0.46) }
-                        GradientStop { position: 1.0; color: Qt.rgba(0.06, 0.07, 0.11, 0.54) }
+                        GradientStop { position: 0.0; color: Qt.rgba(0.11, 0.12, 0.17, 0.32) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0.06, 0.07, 0.11, 0.38) }
                     }
                 }
 
