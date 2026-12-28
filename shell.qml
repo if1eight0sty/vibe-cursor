@@ -56,6 +56,7 @@ ShellRoot {
     property int activeLineIndex: -1
     property var activeWords: []
     property string activeLineText: ""
+    property string previousLyric: ""
     property string nextLyric: ""
     property bool isInstrumental: false
     property real instrumentalProgress: 0.0
@@ -145,6 +146,7 @@ ShellRoot {
         root.activeLineIndex = -1;
         root.activeWords = [];
         root.activeLineText = "";
+        root.previousLyric = "";
         root.nextLyric = "";
         root.isInstrumental = false;
         root.instrumentalProgress = 0.0;
@@ -287,6 +289,7 @@ ShellRoot {
 
         // Populate activeWords BEFORE clearing isInstrumental so showLyricPill never dips to false
         if (root.activeLineIndex !== idx) {
+            root.previousLyric = root.activeLineText;
             root.activeLineIndex = idx;
             root.activeWords = line.words ?? [];
             root.activeLineText = line.text ?? "";
@@ -735,10 +738,10 @@ ShellRoot {
                 height: targetH
 
                 Behavior on width {
-                    NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
+                    NumberAnimation { duration: 420; easing.type: Easing.OutQuint }
                 }
                 Behavior on height {
-                    NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
+                    NumberAnimation { duration: 420; easing.type: Easing.OutQuint }
                 }
 
                 // Soft outer drop shadow (used in album-art mode; skipped in frosted mode so Hyprland blur stays razor-sharp)
@@ -820,6 +823,30 @@ ShellRoot {
                     anchors.fill: parent
                     clip: true
 
+                    // Outgoing ghost line — glides up & fades out smoothly instead of vanishing in 1 frame
+                    Text {
+                        id: outgoingLineText
+                        visible: !root.isInstrumental && root.previousLyric.length > 0 && opacity > 0.01
+                        x: lyricCol.x
+                        y: lyricCol.y
+                        width: lyricCol.width
+                        text: root.previousLyric
+                        color: Qt.rgba(1, 1, 1, 0.9)
+                        font.pixelSize: 20
+                        font.weight: Font.Bold
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        renderType: Text.QtRendering
+                        style: !root.showBackground ? Text.Outline : Text.Normal
+                        styleColor: Qt.rgba(0, 0, 0, 0.85)
+
+                        opacity: 0.0
+                        property real slideY: 0
+                        transformOrigin: Item.Left
+                        transform: Translate { y: outgoingLineText.slideY }
+                    }
+
                     // ── Vocal Lyrics Mode (Word/Syllable Karaoke Sweep + Lift) ──
                     Column {
                         id: lyricCol
@@ -840,39 +867,65 @@ ShellRoot {
                             ParallelAnimation {
                                 id: lineEnterAnim
 
-                                // Immediate attack + velvety soft landing (OutQuint = zero lag, silky settle)
+                                // 1. Outgoing active line glides smoothly up & out
+                                NumberAnimation {
+                                    target: outgoingLineText
+                                    property: "slideY"
+                                    from: 0
+                                    to: -24
+                                    duration: 400
+                                    easing.type: Easing.OutQuint
+                                }
+                                NumberAnimation {
+                                    target: outgoingLineText
+                                    property: "scale"
+                                    from: 1.0
+                                    to: 0.94
+                                    duration: 400
+                                    easing.type: Easing.OutQuint
+                                }
+                                NumberAnimation {
+                                    target: outgoingLineText
+                                    property: "opacity"
+                                    from: 0.85
+                                    to: 0.0
+                                    duration: 340
+                                    easing.type: Easing.OutCubic
+                                }
+
+                                // 2. New active line rises smoothly from the bottom slot into the hero spotlight
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "slideY"
-                                    from: 16
+                                    from: 22
                                     to: 0
-                                    duration: 280
+                                    duration: 440
                                     easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "scale"
-                                    from: 0.95
+                                    from: 0.90
                                     to: 1.0
-                                    duration: 280
+                                    duration: 440
                                     easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "opacity"
-                                    from: 0.45
+                                    from: 0.35
                                     to: 1.0
-                                    duration: 230
+                                    duration: 360
                                     easing.type: Easing.OutCubic
                                 }
 
-                                // Next line glides smoothly up from below with velvety deceleration
+                                // 3. Upcoming bottom line glides softly in from below
                                 NumberAnimation {
                                     target: nextLineText
                                     property: "slideY"
-                                    from: 14
+                                    from: 18
                                     to: 0
-                                    duration: 300
+                                    duration: 460
                                     easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
@@ -880,7 +933,7 @@ ShellRoot {
                                     property: "opacity"
                                     from: 0.0
                                     to: 1.0
-                                    duration: 260
+                                    duration: 400
                                     easing.type: Easing.OutCubic
                                 }
                             }
