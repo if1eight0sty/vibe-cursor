@@ -735,10 +735,10 @@ ShellRoot {
                 height: targetH
 
                 Behavior on width {
-                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
                 }
                 Behavior on height {
-                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 260; easing.type: Easing.OutQuint }
                 }
 
                 // Soft outer drop shadow (used in album-art mode; skipped in frosted mode so Hyprland blur stays razor-sharp)
@@ -840,47 +840,47 @@ ShellRoot {
                             ParallelAnimation {
                                 id: lineEnterAnim
 
-                                // Snappy, tight upward glide so fast lyrics never feel sluggish
+                                // Immediate attack + velvety soft landing (OutQuint = zero lag, silky settle)
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "slideY"
-                                    from: 12
+                                    from: 16
                                     to: 0
-                                    duration: 145
-                                    easing.type: Easing.OutCubic
+                                    duration: 280
+                                    easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "scale"
-                                    from: 0.96
+                                    from: 0.95
                                     to: 1.0
-                                    duration: 145
-                                    easing.type: Easing.OutCubic
+                                    duration: 280
+                                    easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
                                     target: activeLineWrap
                                     property: "opacity"
-                                    from: 0.55
+                                    from: 0.45
                                     to: 1.0
-                                    duration: 130
+                                    duration: 230
                                     easing.type: Easing.OutCubic
                                 }
 
-                                // Next line slides up cleanly in lockstep (zero delay)
+                                // Next line glides smoothly up from below with velvety deceleration
                                 NumberAnimation {
                                     target: nextLineText
                                     property: "slideY"
-                                    from: 10
+                                    from: 14
                                     to: 0
-                                    duration: 155
-                                    easing.type: Easing.OutCubic
+                                    duration: 300
+                                    easing.type: Easing.OutQuint
                                 }
                                 NumberAnimation {
                                     target: nextLineText
                                     property: "opacity"
                                     from: 0.0
                                     to: 1.0
-                                    duration: 145
+                                    duration: 260
                                     easing.type: Easing.OutCubic
                                 }
                             }
@@ -924,14 +924,14 @@ ShellRoot {
                                                 }
                                                 transform: Translate { y: sylItem.liftY }
 
-                                                // Dimmed upcoming text layer
+                                                // Dimmed upcoming text layer (QtRendering = subpixel-smooth animation)
                                                 Text {
                                                     id: baseText
                                                     text: sylItem.modelData.text ?? ""
                                                     color: !root.showBackground ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.38)
                                                     font.pixelSize: 20
                                                     font.weight: Font.Bold
-                                                    renderType: Text.NativeRendering
+                                                    renderType: Text.QtRendering
                                                     style: !root.showBackground ? Text.Outline : Text.Normal
                                                     styleColor: Qt.rgba(0, 0, 0, 0.85)
                                                 }
@@ -949,7 +949,7 @@ ShellRoot {
                                                         color: sylItem.isSinging ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.94)
                                                         font.pixelSize: 20
                                                         font.weight: Font.Bold
-                                                        renderType: Text.NativeRendering
+                                                        renderType: Text.QtRendering
                                                         style: !root.showBackground ? Text.Outline : (sylItem.isSinging ? Text.Raised : Text.Normal)
                                                         styleColor: !root.showBackground ? Qt.rgba(0, 0, 0, 0.9) : Qt.rgba(1, 1, 1, 0.28)
                                                     }
@@ -972,7 +972,7 @@ ShellRoot {
                             font.weight: Font.Normal
                             maximumLineCount: 1
                             elide: Text.ElideRight
-                            renderType: Text.NativeRendering
+                            renderType: Text.QtRendering
                             style: !root.showBackground ? Text.Outline : Text.Normal
                             styleColor: Qt.rgba(0, 0, 0, 0.8)
 
