@@ -1,4 +1,4 @@
-# Bongo Cursor — Animated Cursor Pet & Synced Lyrics HUD
+# Vibe Cursor — Animated Cursor Pet & Synced Lyrics HUD
 
 Standalone Quickshell overlay for Hyprland that floats an animated GIF + Spicy-Lyrics-style live synced karaoke HUD above your cursor whenever any MPRIS media player is playing.
 
@@ -11,7 +11,7 @@ Lives outside `~/.config/quickshell/` so `dots-hyprland` / dotfiles updates neve
 
 ## Install via Git (recommended)
 ```bash
-git clone <your-repo-url> ~/.local/share/bongo-cursor
+git clone https://github.com/if1eight0sty/vibe-cursor.git ~/.local/share/bongo-cursor
 ~/.local/share/bongo-cursor/install.sh
 ```
 
