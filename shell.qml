@@ -581,16 +581,25 @@ ShellRoot {
                 id: petImage
                 width: root.petSize
                 height: root.petSize
-                x: petWindow.isStacked ? (contentGroup.width - width) : 0
+
+                // In stacked mode, keep the GIF tracking the cursor under the lyric card (no jump to the far end)
+                readonly property real stackedX: Math.max(
+                    0,
+                    Math.min(
+                        Math.max(0, contentGroup.width - width),
+                        (petWindow.localX + root.offsetX) - petWindow.targetLeft
+                    )
+                )
+                x: petWindow.isStacked ? stackedX : 0
                 y: petWindow.isStacked
                     ? (petWindow.activePillH + petWindow.stackGap)
                     : (contentGroup.height - height)
 
                 Behavior on x {
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 90; easing.type: Easing.OutCubic }
                 }
                 Behavior on y {
-                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                 }
 
                 source: root.gifSource
