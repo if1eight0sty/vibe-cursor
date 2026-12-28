@@ -1,4 +1,6 @@
 {
   "spicyLyricsApiKey": "",
-  "backgroundMode": "frosted"
+  "backgroundMode": "frosted",
+  "lyricOffsetSeconds": 0.0,
+  "bluetoothOffsetSeconds": -0.25
 }

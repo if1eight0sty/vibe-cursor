@@ -30,8 +30,12 @@ ShellRoot {
     readonly property int lyricGap: 10
     readonly property int offsetX: 25
     readonly property int offsetY: 25
-    // Tuned beat lead so lines land dead-on the vocal attack
-    readonly property real lyricLeadSeconds: 0.14
+    // Sync offsets (negative = delay lyrics / slower, positive = advance lyrics / faster)
+    // Persisted in config.json; Bluetooth A2DP latency is auto-compensated when bluez_output is active.
+    property real lyricOffsetSeconds: 0.0
+    property real bluetoothOffsetSeconds: -0.25
+    property bool isBluetoothAudio: false
+    readonly property real effectiveOffsetSeconds: lyricOffsetSeconds + (isBluetoothAudio ? bluetoothOffsetSeconds : 0.0)
 
     property MprisPlayer activePlayer: null
     property bool isPlaying: false
@@ -197,7 +201,7 @@ ShellRoot {
         }
 
         const lines = root.syncedLines;
-        const pos = root.livePos + root.lyricLeadSeconds;
+        const pos = root.livePos + root.effectiveOffsetSeconds;
 
         // Intro instrumental dots before the first vocal line (no dead gap before line 0)
         const firstLine = lines[0];
@@ -321,6 +325,12 @@ ShellRoot {
                     if (mode === "frosted" || mode === "album" || mode === "none") {
                         root.backgroundMode = mode;
                     }
+                    if (typeof parsed.lyricOffsetSeconds === "number" && !isNaN(parsed.lyricOffsetSeconds)) {
+                        root.lyricOffsetSeconds = parsed.lyricOffsetSeconds;
+                    }
+                    if (typeof parsed.bluetoothOffsetSeconds === "number" && !isNaN(parsed.bluetoothOffsetSeconds)) {
+                        root.bluetoothOffsetSeconds = parsed.bluetoothOffsetSeconds;
+                    }
                 }
             } catch (e) {
                 // Keep defaults on malformed JSON
@@ -328,20 +338,34 @@ ShellRoot {
         }
     }
 
+    function saveConfigPatch(patch: var): void {
+        const nextCfg = Object.assign({}, root.configData, patch);
+        root.configData = nextCfg;
+        configFile.setText(JSON.stringify(nextCfg, null, 2) + "\n");
+    }
+
     function setBackgroundMode(mode: string): string {
         if (mode !== "frosted" && mode !== "album" && mode !== "none") {
             return `invalid mode: ${mode} (use frosted, album, or none)`;
         }
         root.backgroundMode = mode;
-        const nextCfg = Object.assign({}, root.configData, { backgroundMode: mode });
-        root.configData = nextCfg;
-        configFile.setText(JSON.stringify(nextCfg, null, 2) + "\n");
+        saveConfigPatch({ backgroundMode: mode });
         return mode;
+    }
+
+    function setSyncOffset(sec: real): string {
+        const clamped = Math.round(Math.max(-3.0, Math.min(3.0, sec)) * 1000) / 1000;
+        root.lyricOffsetSeconds = clamped;
+        saveConfigPatch({ lyricOffsetSeconds: clamped });
+        updateCurrentLyric();
+        return `offset=${clamped}s (bt=${root.isBluetoothAudio ? root.bluetoothOffsetSeconds : 0}s, effective=${Math.round(root.effectiveOffsetSeconds * 1000)}ms)`;
     }
 
     // Live IPC controls:
     //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor cycleBg
     //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor setBg frosted|album|none
+    //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor nudgeSync -0.1
+    //   qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor getSync
     IpcHandler {
         target: "bongoCursor"
 
@@ -357,6 +381,44 @@ ShellRoot {
 
         function getBg(): string {
             return root.backgroundMode;
+        }
+
+        function nudgeSync(delta: real): string {
+            return root.setSyncOffset(root.lyricOffsetSeconds + delta);
+        }
+
+        function setSync(seconds: real): string {
+            return root.setSyncOffset(seconds);
+        }
+
+        function getSync(): string {
+            return `offset=${root.lyricOffsetSeconds}s bt=${root.isBluetoothAudio} (${root.bluetoothOffsetSeconds}s) effective=${Math.round(root.effectiveOffsetSeconds * 1000)}ms pos=${root.livePos.toFixed(2)}s`;
+        }
+    }
+
+    // Auto-detect Bluetooth A2DP audio output (e.g. bluez_output.*) for automatic latency compensation
+    Process {
+        id: sinkProbeProc
+        command: ["pactl", "get-default-sink"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const sink = text.trim();
+                if (sink.length > 0) {
+                    root.isBluetoothAudio = sink.indexOf("bluez") !== -1;
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 8000
+        repeat: true
+        triggeredOnStart: true
+        running: root.isPlaying
+        onTriggered: {
+            if (!sinkProbeProc.running) {
+                sinkProbeProc.running = true;
+            }
         }
     }
 
@@ -847,7 +909,7 @@ ShellRoot {
                                                 readonly property real tStart: modelData.t ?? 0
                                                 readonly property real tEnd: modelData.end ?? (tStart + 0.2)
                                                 readonly property real span: Math.max(0.05, tEnd - tStart)
-                                                readonly property real curTime: root.livePos + root.lyricLeadSeconds
+                                                readonly property real curTime: root.livePos + root.effectiveOffsetSeconds
                                                 readonly property real progress: Math.max(0, Math.min(1, (curTime - tStart) / span))
                                                 readonly property bool isSinging: progress > 0.0 && progress < 1.0
                                                 readonly property bool isDone: progress >= 1.0

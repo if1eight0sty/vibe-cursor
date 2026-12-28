@@ -48,8 +48,13 @@ qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor cycleBg
 qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor setBg frosted
 qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor setBg album
 qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor setBg none
+
+# Fine-tune lyric sync live (negative = slower/later, positive = faster/earlier)
+qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor nudgeSync -0.1
+qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor nudgeSync 0.1
+qs -p ~/.local/share/bongo-cursor/shell.qml ipc call bongoCursor getSync
 ```
-You can also edit `"backgroundMode"` directly in `~/.local/share/bongo-cursor/config.json` — it hot-reloads automatically.
+Bluetooth A2DP sinks (`bluez_output`) automatically apply `-0.25s` latency compensation (`bluetoothOffsetSeconds` in `config.json`). You can also edit `config.json` directly — it hot-reloads automatically.
 
 ## Customize
 - **Swap the GIF:** drop any `.gif` into `~/.local/share/bongo-cursor/assets/`, update `gifSource` in `shell.qml`, and run `systemctl --user restart bongo-cursor.service`.
