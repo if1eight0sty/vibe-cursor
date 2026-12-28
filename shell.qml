@@ -30,8 +30,8 @@ ShellRoot {
     readonly property int lyricGap: 10
     readonly property int offsetX: 25
     readonly property int offsetY: 25
-    // Tiny beat lead so lines land dead-on the vocal attack
-    readonly property real lyricLeadSeconds: 0.06
+    // Tuned beat lead so lines land dead-on the vocal attack
+    readonly property real lyricLeadSeconds: 0.14
 
     property MprisPlayer activePlayer: null
     property bool isPlaying: false
