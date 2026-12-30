@@ -69,10 +69,47 @@ ShellRoot {
     readonly property real monitorX: focusedMonitor?.x ?? 0
     readonly property real monitorY: focusedMonitor?.y ?? 0
 
+    // Non-music web apps (AI voice bots, calls, meetings) where the cursor pet & lyrics stay hidden
+    property var ignoredDomains: [
+        "chatgpt.com",
+        "chat.openai.com",
+        "claude.ai",
+        "gemini.google.com",
+        "perplexity.ai",
+        "grok.com",
+        "poe.com",
+        "character.ai",
+        "copilot.microsoft.com",
+        "aistudio.google.com",
+        "meet.google.com",
+        "zoom.us",
+        "teams.microsoft.com",
+        "discord.com",
+        "slack.com",
+        "web.whatsapp.com",
+        "web.telegram.org",
+        "messenger.com"
+    ]
+
+    function isIgnoredPlayer(player: MprisPlayer): bool {
+        if (!player) return true;
+        const meta = player.metadata ?? {};
+        const url = String(meta["xesam:url"] ?? "").toLowerCase();
+        const album = String(player.trackAlbum ?? "").toLowerCase();
+        const haystack = `${url} ${album}`;
+        for (let i = 0; i < root.ignoredDomains.length; i++) {
+            const domain = String(root.ignoredDomains[i] ?? "").toLowerCase();
+            if (domain.length > 0 && haystack.indexOf(domain) !== -1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     function updatePlayingState(): void {
         let playingPlayer = null;
         for (const player of Mpris.players.values) {
-            if (player && (player.playbackState === MprisPlaybackState.Playing || player.isPlaying)) {
+            if (player && (player.playbackState === MprisPlaybackState.Playing || player.isPlaying) && !isIgnoredPlayer(player)) {
                 playingPlayer = player;
                 break;
             }
@@ -334,6 +371,9 @@ ShellRoot {
                     if (typeof parsed.bluetoothOffsetSeconds === "number" && !isNaN(parsed.bluetoothOffsetSeconds)) {
                         root.bluetoothOffsetSeconds = parsed.bluetoothOffsetSeconds;
                     }
+                    if (Array.isArray(parsed.ignoredDomains)) {
+                        root.ignoredDomains = parsed.ignoredDomains;
+                    }
                 }
             } catch (e) {
                 // Keep defaults on malformed JSON
@@ -436,6 +476,14 @@ ShellRoot {
             target: modelData
 
             function onPlaybackStateChanged(): void {
+                root.updatePlayingState();
+            }
+
+            function onTrackAlbumChanged(): void {
+                root.updatePlayingState();
+            }
+
+            function onTrackTitleChanged(): void {
                 root.updatePlayingState();
             }
         }

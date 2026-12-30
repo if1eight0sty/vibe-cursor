@@ -42,6 +42,77 @@ NEGATIVE_TTL_SECS = 60 * 60 * 12  # Re-try misses after 12 hours
 
 LRC_TAG_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]")
 SPOTIFY_ID_RE = re.compile(r"(?:spotify[:/]track[:/]|open\.spotify\.com/track/)([A-Za-z0-9]{22})")
+URL_PREFIX_RE = re.compile(r"^https?://", re.IGNORECASE)
+NON_MUSIC_DOMAINS = (
+    "chatgpt.com",
+    "chat.openai.com",
+    "claude.ai",
+    "gemini.google.com",
+    "perplexity.ai",
+    "grok.com",
+    "poe.com",
+    "character.ai",
+    "copilot.microsoft.com",
+    "aistudio.google.com",
+    "meet.google.com",
+    "zoom.us",
+    "teams.microsoft.com",
+    "discord.com",
+    "slack.com",
+    "web.whatsapp.com",
+    "web.telegram.org",
+    "messenger.com",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "facebook.com",
+    "instagram.com",
+    "linkedin.com",
+    "github.com",
+    "mail.google.com",
+    "docs.google.com",
+    "notion.so",
+)
+ALLOWED_WEB_MUSIC_DOMAINS = (
+    "youtube.com",
+    "youtu.be",
+    "music.youtube.com",
+    "soundcloud.com",
+    "bandcamp.com",
+    "spotify.com",
+    "tidal.com",
+    "deezer.com",
+    "music.apple.com",
+    "jiosaavn.com",
+    "gaana.com",
+    "wynk.in",
+    "bilibili.com",
+)
+
+
+def is_non_music_source(title: str, artist: str, album: str, duration: float, track_url: str) -> bool:
+    haystack = f"{track_url} {album}".lower()
+    if any(dom in haystack for dom in NON_MUSIC_DOMAINS):
+        return True
+
+    raw_artist = clean_artist(artist)
+    raw_album = clean_text(album)
+    c_title = clean_title(title)
+
+    # Browser tab exposing a site URL as album with no artist (e.g. voice bots, docs, web apps)
+    if not raw_artist and (URL_PREFIX_RE.match(raw_album) or URL_PREFIX_RE.match(track_url.strip())):
+        if not any(dom in haystack for dom in ALLOWED_WEB_MUSIC_DOMAINS):
+            return True
+
+    # Short UI/TTS clip or live voice stream without artist metadata
+    if not raw_artist and duration <= 20:
+        return True
+
+    # Single generic word with no artist (e.g. "Settings", "Home", "ChatGPT")
+    if not raw_artist and len(c_title.split()) < 2:
+        return True
+
+    return False
 NOISE_BRACKETS_RE = re.compile(
     r"\s*[\(\[](?:official\s*(?:music\s*)?video|official\s*audio|lyric\s*video|lyrics|"
     r"hd|4k|hq|mv|full\s*video|full\s*song|audio|from\s+[\"'].*?[\"']|feat\.?.*?|"
@@ -481,6 +552,8 @@ def pick_best_lrclib(candidates: list[dict[str, Any]], duration: float) -> str |
         return None
     if duration > 0:
         synced.sort(key=lambda c: abs(float(c.get("duration") or 0) - duration))
+        if abs(float(synced[0].get("duration") or 0) - duration) > 30:
+            return None
     return synced[0]["syncedLyrics"]
 
 
@@ -593,6 +666,10 @@ def main() -> None:
     parser.add_argument("--track-id", default="")
     parser.add_argument("--track-url", default="")
     args = parser.parse_args()
+
+    if is_non_music_source(args.title, args.artist, args.album, args.duration, args.track_url):
+        print(json.dumps({"synced": False, "source": "", "precision": "", "lines": []}))
+        return
 
     api_key = load_spicy_api_key()
     spotify_id = extract_spotify_id(args.track_id, args.track_url)
